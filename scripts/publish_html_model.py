@@ -109,6 +109,65 @@ def build_payload(sales: pd.DataFrame) -> dict:
     }
 
 
+def enrich_operational(payload: dict, sales: pd.DataFrame) -> None:
+    """Atualiza as duas fontes do HTML que também vêm da carga diária."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from src.data import load_stock, load_pedidos_realizado
+    from src.inventory import build_inventory_analysis
+
+    sellers = {name: index for index, name in enumerate(payload["sellers"])}
+    groups = {name: index for index, name in enumerate(payload["groups"])}
+
+    def index_of(catalog, mapping, value):
+        name = str(value).strip() if pd.notna(value) else "Não mapeado"
+        if name not in mapping:
+            mapping[name] = len(catalog)
+            catalog.append(name)
+        return mapping[name]
+
+    stock = load_stock()
+    if not stock.empty:
+        analysis = build_inventory_analysis(stock, sales)
+        stock_rows = []
+        for row in analysis.to_dict("records"):
+            raw_sku = row.get("Produto Codigo")
+            sku = str(raw_sku).replace(".0", "") if pd.notna(raw_sku) else ""
+            if not sku or sku == "<NA>":
+                continue
+            group = index_of(payload["groups"], groups, row.get("Grupo Produto"))
+            value = lambda column: round(float(pd.to_numeric(row.get(column), errors="coerce") if pd.notna(pd.to_numeric(row.get(column), errors="coerce")) else 0) * 1000)
+            stock_rows.append([
+                sku, str(row.get("Produto")) if pd.notna(row.get("Produto")) else "", group,
+                value("Saldo Total"), value("Reserva Total"),
+                value("Estoque disponível (kg)"), value("Venda média diária (kg)"),
+                value("Aguardando estoque (kg)"),
+            ])
+        payload["stock"] = {
+            "snapshot": datetime.now(ZoneInfo("America/Sao_Paulo")).isoformat(),
+            "basis": "média diária dos últimos 3 meses da carga comercial",
+            "rows": stock_rows,
+        }
+
+    orders = load_pedidos_realizado()
+    if not orders.empty and "Grupo Produto" in orders:
+        result = []
+        for row in orders.to_dict("records"):
+            date = pd.to_datetime(row.get("Competência"), errors="coerce")
+            if pd.isna(date):
+                continue
+            seller = index_of(payload["sellers"], sellers, row.get("Vendedor"))
+            group = index_of(payload["groups"], groups, row.get("Grupo Produto"))
+            money = lambda column: round(float(pd.to_numeric(row.get(column), errors="coerce") if pd.notna(pd.to_numeric(row.get(column), errors="coerce")) else 0) * 100)
+            weight = lambda column: round(float(pd.to_numeric(row.get(column), errors="coerce") if pd.notna(pd.to_numeric(row.get(column), errors="coerce")) else 0) * 1000)
+            result.append([
+                int(date.year) - 2025, int(date.month) - 1, seller, group,
+                money("Pedidos (R$)"), weight("Pedidos (kg)"),
+                money("Faturado (R$)"), weight("Faturado (kg)"),
+            ])
+        payload["ordersMonthly"] = result
+
+
 def main():
     import os
     from src.data import load_data
@@ -116,7 +175,8 @@ def main():
 
     sales = load_data()
     payload = build_payload(sales)
-    columns = ["through", "rows", "sellers", "segments", "groups", "customers", "customerInfo", "skus", "skuNames", "orders"]
+    enrich_operational(payload, sales)
+    columns = ["through", "rows", "sellers", "segments", "groups", "customers", "customerInfo", "skus", "skuNames", "orders", "stock", "ordersMonthly"]
     commercial = {key: payload[key] for key in columns}
     if not commercial["rows"] or not commercial["through"]:
         raise RuntimeError("O modelo HTML não contém vendas válidas")
