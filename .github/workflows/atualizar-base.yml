@@ -102,6 +102,7 @@ jobs:
       TOTVS_TARGET_OFFSET_FROM: "-12"
       TOTVS_TARGET_OFFSET_TO: "12"
       SUPABASE_DASHBOARD_PATH: ${{ inputs.environment == 'homologacao' && 'dashboard/homologacao/command-center.json' || 'dashboard/command-center.json' }}
+      SUPABASE_HTML_MODEL_PATH: ${{ inputs.environment == 'homologacao' && 'dashboard/homologacao/html-model/commercial.json' || 'dashboard/html-model/commercial.json' }}
       ETL_REQUEST_ID: ${{ inputs.request_id || format('scheduled-{0}', github.run_id) }}
       ETL_ENVIRONMENT: ${{ inputs.environment || 'producao' }}
       ETL_SCOPE: ${{ inputs.scope || 'full' }}
@@ -168,6 +169,9 @@ jobs:
           python scripts/etl_status.py step --index 8 --status completed --message "Resumo privado publicado"
           python scripts/etl_status.py step --index 9 --status completed --message "Publicação validada pelo processo"
           python scripts/etl_status.py step --index 10 --status completed --message "Painel disponível para reconsulta"
+      - name: Publicar modelo comercial do portal HTML
+        if: github.event_name == 'schedule' || inputs.environment == 'producao'
+        run: python scripts/publish_html_model.py
       - name: Atualizar resumos por vendedor
         if: github.event_name == 'schedule' || inputs.environment == 'producao'
         run: python scripts/publish_seller_snapshots.py
