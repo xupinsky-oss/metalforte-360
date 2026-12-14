@@ -32,10 +32,8 @@ on:
         required: true
         type: string
   schedule:
-    # Duas oportunidades por hora: uma execução atrasada pode ser recuperada
-    # na segunda janela. O bloqueio abaixo mantém no máximo uma carga/hora.
-    - cron: "17 * * * *"
-    - cron: "47 * * * *"
+    # 01:00 no horário de Brasília (UTC-3).
+    - cron: "0 4 * * *"
     
 concurrency:
   group: atualizar-base-metalforte
