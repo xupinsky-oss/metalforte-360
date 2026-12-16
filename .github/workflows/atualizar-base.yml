@@ -31,6 +31,11 @@ on:
         description: "Digite ATUALIZAR para produção ou HOMOLOGAR para homologação"
         required: true
         type: string
+  push:
+    branches: [main]
+    paths:
+      - "scripts/publish_html_model.py"
+      - ".github/workflows/atualizar-base.yml"
   schedule:
     # 01:00 no horário de Brasília (UTC-3).
     - cron: "0 4 * * *"
@@ -108,7 +113,7 @@ jobs:
       ETL_SCOPE: ${{ inputs.scope || 'full' }}
       ETL_REQUESTED_BY: ${{ inputs.requested_by || github.actor }}
       ETL_REASON: ${{ inputs.reason || 'Execução automática agendada' }}
-      ETL_SOURCE: ${{ github.event_name == 'schedule' && 'schedule' || 'workflow_dispatch' }}
+      ETL_SOURCE: ${{ github.event_name == 'schedule' && 'schedule' || github.event_name == 'push' && 'deploy' || 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v5
       - name: Validar autorização da execução manual
@@ -170,10 +175,10 @@ jobs:
           python scripts/etl_status.py step --index 9 --status completed --message "Publicação validada pelo processo"
           python scripts/etl_status.py step --index 10 --status completed --message "Painel disponível para reconsulta"
       - name: Publicar modelo comercial do portal HTML
-        if: github.event_name == 'schedule' || inputs.environment == 'producao'
+        if: github.event_name == 'schedule' || github.event_name == 'push' || inputs.environment == 'producao'
         run: python scripts/publish_html_model.py
       - name: Atualizar resumos por vendedor
-        if: github.event_name == 'schedule' || inputs.environment == 'producao'
+        if: github.event_name == 'schedule' || github.event_name == 'push' || inputs.environment == 'producao'
         run: python scripts/publish_seller_snapshots.py
       - name: Finalizar telemetria
         if: always()
