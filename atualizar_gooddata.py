@@ -667,6 +667,14 @@ def main():
     product_matrix_coverage=product_scope['Fonte Classificação Produto'].eq('Matriz Ecommerce').mean() if len(product_scope) else 0
     product_spec_coverage=product_scope['ESPEC.'].ne('Não mapeado').mean() if len(product_scope) else 0
     if product_matrix_coverage<.50: raise ValueError(f'Cobertura da matriz de produtos abaixo de 50%: {product_matrix_coverage:.1%}')
+    # O portal mantém a série histórica comercial a partir de 2024.
+    # Valide a extração completa antes de aplicar o recorte da base publicada.
+    rows_before_period=len(main_df)
+    main_df=main_df.loc[main_df['Data'].ge(pd.Timestamp('2024-01-01'))].copy()
+    if len(main_df)<100000:
+        raise ValueError(f'Base de 2024 em diante abaixo do mínimo de segurança: {len(main_df):,}')
+    logging.info('Recorte comercial de 2024 em diante: %s de %s linhas; %s anteriores excluídas da publicação.',len(main_df),rows_before_period,rows_before_period-len(main_df))
+    final_total=main_df['Faturamento'].sum()
     if ACTIVE.exists(): shutil.copy2(ACTIVE,BACKUP/f'metalforte_base_{stamp}.csv.gz')
     tmp=DATA/'metalforte_base.nova.csv.gz'; main_df.to_csv(tmp,index=False,compression='gzip')
     cloud_updated=upload_file(tmp)
