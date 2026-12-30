@@ -1,0 +1,52 @@
+name: Publicar base do portal Sites
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Digite ATUALIZAR para publicar a base"
+        required: true
+        type: string
+  schedule:
+    # 01:00 no horário de Brasília (UTC-3).
+    - cron: "0 4 * * *"
+
+concurrency:
+  group: publicar-portal-sites
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      TOTVS_LOGIN: ${{ secrets.TOTVS_LOGIN }}
+      TOTVS_PASSWORD: ${{ secrets.TOTVS_PASSWORD }}
+      TOTVS_BASE_URL: https://analytics.totvs.com.br
+      TOTVS_WORKSPACE: sltez8zoyskp9vazf6jomo5askrbntnl
+      TOTVS_DASHBOARD: "11078478"
+      PORTAL_SITE_BYPASS_TOKEN: ${{ secrets.PORTAL_SITE_BYPASS_TOKEN }}
+      PORTAL_INGEST_KEY: ${{ secrets.PORTAL_INGEST_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validar solicitação manual
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: test "$CONFIRMATION" = "ATUALIZAR"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+      - name: Conferir conexão privada com o portal
+        run: |
+          test -n "$PORTAL_SITE_BYPASS_TOKEN"
+          test -n "$PORTAL_INGEST_KEY"
+      - name: Extrair e validar TOTVS/GoodData sem Supabase
+        run: python atualizar_gooddata.py
+      - name: Publicar no armazenamento privado do Site
+        run: python scripts/publish_site_bundle.py
